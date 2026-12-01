@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: nebula
+          POSTGRES_PASSWORD: nebula_local_only
+          POSTGRES_DB: nebula_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nebula -d nebula_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://nebula:nebula_local_only@127.0.0.1:5432/nebula_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.work
+          cache-dependency-path: |
+            backend/go.sum
+            frontend/go.mod
+      - name: Check formatting
+        run: test -z "$(gofmt -l backend frontend)"
+      - name: Vet
+        run: go vet ./backend/... ./frontend/...
+      - name: Test
+        run: go test -count=1 ./backend/... ./frontend/...
+      - name: Test (race detector)
+        run: go test -race -count=1 ./backend/... ./frontend/...
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.work
+          cache: false
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: latest
+          working-directory: backend
